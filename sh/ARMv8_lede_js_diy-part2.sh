@@ -214,6 +214,9 @@ git_sparse_clone master https://github.com/openwrt/packages libs/libsodium && mv
 #而实际编译仍用默认-std=gnu17,导致 gl/basename-lgpl.c: error: unknown type name 'bool'
 rm -rf feeds/packages/libs/gnutls
 git_sparse_clone master https://github.com/openwrt/packages libs/gnutls && mv -n gnutls feeds/packages/libs/gnutls
+#修复n2n 3.0在GCC14下的编译错误:CMake已开启HAVE_ZSTD但源码未包含<zstd.h>,
+#GCC14把隐式函数声明升级为错误(src/edge_utils.c: implicit declaration of function 'ZSTD_compress')
+sed -i 's|^include \$(INCLUDE_DIR)/package.mk$|TARGET_CFLAGS += -include zstd.h\ninclude $(INCLUDE_DIR)/package.mk|' feeds/packages/net/n2n/Makefile
 
 #更换msd_lite为最新版（immortalwrt源）
 #[ -e package/lean/default-settings/files/zzz-default-settings ] && rm -rf feeds/packages/net/msd_lite
