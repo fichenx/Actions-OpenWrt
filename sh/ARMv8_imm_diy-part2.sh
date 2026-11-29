@@ -518,25 +518,49 @@ HDEOF
 chmod +x package/base-files/files/etc/uci-defaults/99-hdd-tune
 
 # LuCI「上传安装」默认执行 apk add /tmp/upload.apk，而 apk 对本地包强制验签，
-# 第三方主题/插件的包会直接报 UNTRUSTED signature（exit 99）。补丁给 apk add 追加
-# --allow-untrusted，界面上所有 apk 安装（含仓库安装）都不再校验签名
-PMC=feeds/luci/applications/luci-app-package-manager/root/usr/libexec/package-manager-call
-if [ -f "$PMC" ] && ! grep -q "allow-untrusted" "$PMC"; then
-	sed -i 's|pkmcmd="\$cmd \$action \$@"|apk_extra=""; case "$ipkg_bin:$action" in apk:add) apk_extra="--allow-untrusted";; esac\n\t\t\t\tpkmcmd="$cmd $action $apk_extra $@"|' "$PMC"
-	sed -i 's|\$cmd \$action "\$@" </dev/null|$cmd $action $apk_extra "$@" </dev/null|' "$PMC"
+# 第三方主题/插件的包会直接报 UNTRUSTED signature（exit 99）。构建期先打补丁，
+# 同时开机脚本 /etc/init.d/apk-feedfix 会在没打上时自动补一次（双保险）
+PMC=$(find feeds -path "*/luci-app-package-manager/root/usr/libexec/package-manager-call" 2>/dev/null | head -n 1)
+if [ -n "$PMC" ]; then
+	if grep -q "allow-untrusted" "$PMC"; then
+		echo "package-manager-call 已含 --allow-untrusted：$PMC"
+	else
+		sed -i 's|pkmcmd="\$cmd \$action \$@"|apk_extra=""; case "$ipkg_bin:$action" in apk:add) apk_extra="--allow-untrusted";; esac\n\t\t\t\tpkmcmd="$cmd $action $apk_extra $@"|' "$PMC"
+		sed -i 's|\$cmd \$action "\$@" </dev/null|$cmd $action $apk_extra "$@" </dev/null|' "$PMC"
+		if grep -q "allow-untrusted" "$PMC"; then
+			echo "已为界面安装补 --allow-untrusted：$PMC"
+		else
+			echo "警告：$PMC 构建期补丁未生效（开机脚本仍会尝试）"
+		fi
+	fi
+else
+	echo "警告：未找到 package-manager-call，跳过（开机脚本仍会尝试）"
 fi
 
 # aarch64_generic 下的 fichenx/、video/ 两个源在下载站是 404，apk update 会报
-# "unexpected end of file" 并拖慢安装。distfeeds.list 每次刷机都会重建，故在开机时清理
+# "unexpected end of file" 并拖慢安装。distfeeds.list 每次刷机都会重建，故在开机时清理。
+# 同一脚本还会检查 package-manager-call 是否带上 --allow-untrusted，没带上就补一次，
+# 这样即使上游改版导致构建期补丁失效，刷完机开机也能自愈。
 cat > package/base-files/files/etc/init.d/apk-feedfix <<'EOF'
 #!/bin/sh /etc/rc.common
 START=19
+
+patch_pmc() {
+	local pmc=/usr/libexec/package-manager-call
+	[ -f "$pmc" ] || return 0
+	grep -q 'allow-untrusted' "$pmc" && return 0
+	# busybox sed 不支持替换串里的 \n，分三步插入/改写
+	sed -i '/pkmcmd="\$cmd \$action \$@"/i apk_extra=""; case "$ipkg_bin:$action" in apk:add) apk_extra="--allow-untrusted";; esac' "$pmc"
+	sed -i 's|pkmcmd="\$cmd \$action \$@"|pkmcmd="$cmd $action $apk_extra $@"|' "$pmc"
+	sed -i 's|\$cmd \$action "\$@" </dev/null|$cmd $action $apk_extra "$@" </dev/null|' "$pmc"
+}
 
 boot() {
 	for f in /etc/apk/repositories.d/*.list; do
 		[ -f "$f" ] || continue
 		sed -i -E '\#/(fichenx|video)/packages\.adb$#d' "$f"
 	done
+	patch_pmc
 }
 EOF
 chmod +x package/base-files/files/etc/init.d/apk-feedfix
