@@ -9,7 +9,7 @@
 #
 
 name: Build_ARMv8
-run-name: Build - ${{ inputs.model || 'ARMv8_lede_lua'}}
+run-name: Build - ${{ inputs.model || 'ARMv8_imm'}}
 
 on:
   repository_dispatch:
@@ -24,7 +24,7 @@ on:
         required: true
         description: Device Model
         type: choice
-        default: ARMv8_lede_lua
+        default: ARMv8_imm
         options:
           - ARMv8_lede_lua
           - ARMv8_lede_js
@@ -47,16 +47,16 @@ env:
   #REPO_URL: https://github.com/coolsnowwolf/lede
   REPO_BRANCH: master
   FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: config/${{ inputs.model || 'ARMv8_lede_lua'}}.config
+  CONFIG_FILE: config/${{ inputs.model || 'ARMv8_imm'}}.config
   DIY_feeds_SH: sh/lede_diy-part1.sh
   #DIY_feeds_SH: sh/lede_diy-part1.sh
-  DIY_my_SH: sh/${{ inputs.model || 'ARMv8_lede_lua'}}_diy-part2.sh
+  DIY_my_SH: sh/${{ inputs.model || 'ARMv8_imm'}}_diy-part2.sh
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: false
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
-  FILE_NAME: ${{ inputs.model || 'ARMv8_lede_lua'}}_raw
-  PRODUCT_NAME: ${{ inputs.model || 'ARMv8_lede_lua'}}
+  FILE_NAME: ${{ inputs.model || 'ARMv8_imm'}}_raw
+  PRODUCT_NAME: ${{ inputs.model || 'ARMv8_imm'}}
 
 jobs:
   build:
@@ -67,7 +67,7 @@ jobs:
 
     - name: 设置固件源
       run: |
-        if [ "${{ inputs.model }}" = "ARMv8_imm" ]; then
+        if [ "${{ inputs.model || 'ARMv8_imm' }}" = "ARMv8_imm" ]; then
             echo "REPO_URL=https://github.com/immortalwrt/immortalwrt" >> $GITHUB_ENV
             echo "REPO=immortalwrt" >> $GITHUB_ENV
           else
@@ -181,7 +181,7 @@ jobs:
 
     - name: 设置缓存标识
       run: |
-        MODEL="${{ inputs.model || 'ARMv8_lede_lua'}}"
+        MODEL="${{ inputs.model || 'ARMv8_imm'}}"
         RUNNER_TAG="${{ inputs.runs-on || 'ubuntu-24.04'}}"
         CACHE_DATE="$(date +%Y%m%d)"
         #源码标识：lede与immortalwrt工具链版本不同，staging_dir不可互通
@@ -226,7 +226,7 @@ jobs:
         [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
         chmod +x $DIY_feeds_SH
         cd openwrt
-        $GITHUB_WORKSPACE/$DIY_feeds_SH ${{ inputs.model || 'ARMv8_lede_lua'}}
+        $GITHUB_WORKSPACE/$DIY_feeds_SH ${{ inputs.model || 'ARMv8_imm'}}
 
     - name: 更新源
       run: cd openwrt && ./scripts/feeds update -a
@@ -331,7 +331,7 @@ jobs:
 
     - name: 准备发布简介
       run: |
-        echo "此为${{ inputs.model || 'ARMv8_lede_lua'}}底包，非完整固件，每天自动编译" > release_body.txt
+        echo "此为${{ inputs.model || 'ARMv8_imm'}}底包，非完整固件，每天自动编译" > release_body.txt
         echo "固件源码：${{ env.REPO_URL }}" >> release_body.txt
         #echo "插件：" >> release_body.txt
         #echo "$(grep -oP "luci-app(-[a-zA-Z0-9]{1,}){1,}" ${{ env.FIRMWARE }}/*.manifest | awk -F":" '{print $NF}' | xargs -d '\n' -n5 printf "%-25s  %-25s  %-25s  %-25s  %-25s\n")"  >> release_body.txt
