@@ -264,16 +264,24 @@ update_lucky() {
         return 0
     fi
 
-    local makefile_path="feeds/packages/net/lucky/Makefile"
-    if [ ! -f "$makefile_path" ]; then
-        echo "Warning: lucky Makefile not found. Skipping." >&2
-        return 0
-    fi
-
+    # feeds install -a 会同时提供 fichenx 源的 lucky 和 packages/net 的 lucky，
+    # 实际编译的是 fichenx 那份（日志：Installing package 'lucky' from fichenx，
+    # 产物 aarch64_generic/fichenx/lucky-3.5.0-r1.apk）。只改 packages/net 会导致
+    # 本地 3.8.1 二进制被忽略、仍去下载上游 3.5.0，所以存在的路径全部对齐
     echo "正在更新 lucky Makefile..."
-    # 版本号对齐：上游 PKG_VERSION 长期滞后（如 2.27.2），与替换进来的二进制版本不符
-    if grep -q '^PKG_VERSION:=' "$makefile_path"; then
-        sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$version/" "$makefile_path"
+    # 版本号对齐：上游 PKG_VERSION 长期滞后（如 2.27.2/3.5.0），与替换进来的二进制版本不符
+    local makefile_path patched=0
+    for makefile_path in feeds/fichenx/lucky/Makefile feeds/packages/net/lucky/Makefile; do
+        [ -f "$makefile_path" ] || continue
+        if grep -q '^PKG_VERSION:=' "$makefile_path"; then
+            sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$version/" "$makefile_path"
+            echo "  $makefile_path -> $version"
+            patched=1
+        fi
+    done
+    if [ "$patched" = 0 ]; then
+        echo "Warning: 未找到可更新的 lucky Makefile。Skipping." >&2
+        return 0
     fi
 
     # 上游 Build/Prepare 是从 $(DL_DIR)/$(PKG_SOURCE) 解包，只把本地文件放进 PKG_BUILD_DIR 不会被使用；
