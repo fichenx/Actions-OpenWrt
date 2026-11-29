@@ -493,5 +493,31 @@ exit 0
 HDEOF
 chmod +x package/base-files/files/etc/uci-defaults/99-hdd-tune
 
+# LuCI「上传安装」默认执行 apk add /tmp/upload.apk，而 apk 对本地包强制验签，
+# 第三方主题/插件的包会直接报 UNTRUSTED signature（exit 99）。补丁给 apk add 加
+# --allow-untrusted；仓库安装仍照常验签（仓库包由官方密钥签名）
+PMC=feeds/luci/applications/luci-app-package-manager/root/usr/libexec/package-manager-call
+if [ -f "$PMC" ] && ! grep -q "allow-untrusted" "$PMC"; then
+	sed -i 's|pkmcmd="\$cmd \$action \$@"|apk_extra=""; case "$ipkg_bin:$action" in apk:add) apk_extra="--allow-untrusted";; esac\n\t\t\t\tpkmcmd="$cmd $action $apk_extra $@"|' "$PMC"
+	sed -i 's|\$cmd \$action "\$@" </dev/null|$cmd $action $apk_extra "$@" </dev/null|' "$PMC"
+fi
+
+# aarch64_generic 下的 fichenx/、video/ 两个源在下载站是 404，apk update 会报
+# "unexpected end of file" 并拖慢安装。distfeeds.list 每次刷机都会重建，故在开机时清理
+cat > package/base-files/files/etc/init.d/apk-feedfix <<'EOF'
+#!/bin/sh /etc/rc.common
+START=19
+
+boot() {
+	for f in /etc/apk/repositories.d/*.list; do
+		[ -f "$f" ] || continue
+		sed -i -E '\#/(fichenx|video)/packages\.adb$#d' "$f"
+	done
+}
+EOF
+chmod +x package/base-files/files/etc/init.d/apk-feedfix
+mkdir -p package/base-files/files/etc/rc.d
+ln -sf ../init.d/apk-feedfix package/base-files/files/etc/rc.d/S19apk-feedfix
+
 echo "========================="
 echo " 自定义(ARMv8_imm_diy-part2) 配置完成……"
