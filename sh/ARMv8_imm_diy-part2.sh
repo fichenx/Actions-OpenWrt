@@ -127,6 +127,18 @@ rm -rf package/custom/luci-theme-7dollar package/custom/luci-theme-aurora
 git clone --depth 1 https://github.com/itsmaiGe/luci-theme-7dollar package/custom/luci-theme-7dollar || echo "警告：luci-theme-7dollar 克隆失败"
 git clone --depth 1 https://github.com/eamonxg/luci-theme-aurora package/custom/luci-theme-aurora || echo "警告：luci-theme-aurora 克隆失败"
 
+#关闭 LuCI 的 .ut 模板预编译（luci.mk 第20行 LUCI_MINIFY_UT?=1，对应 ucode -cno-interp）
+#原因：预编译在编译主机上执行，host ucode 只能解析 luci.mk 里声明为 dynlink 的 C 模块
+#（luci.core/digest/uci 等），无法解析主题自带的 .uc 模块；7dollar 的模板里有
+#import { model as boardModel } from 'luci.7dollar'，于是报
+#Syntax error: Unable to resolve path for module 'luci.7dollar' 导致编译失败。
+#关闭后模板以源码打包，由设备端 ucode 在运行时按 /usr/share/ucode 解析，等于回到旧行为。
+if grep -q '^LUCI_MINIFY_UT?=1' feeds/luci/luci.mk; then
+  sed -i 's/^LUCI_MINIFY_UT?=1/LUCI_MINIFY_UT?=0/' feeds/luci/luci.mk
+else
+  echo "警告：feeds/luci/luci.mk 中未找到 LUCI_MINIFY_UT?=1，跳过"
+fi
+
 #修改默认主题
 #sed -i 's|set luci.main.mediaurlbase|#set luci.main.mediaurlbase|g' feeds/luci/themes/luci-theme-argon/root/etc/uci-defaults/30_luci-theme-argon
 #sed -i 's|set luci.main.mediaurlbase|#set luci.main.mediaurlbase|g' feeds/luci/themes/luci-theme-argon-mod/root/etc/uci-defaults/90_luci-theme-argon
