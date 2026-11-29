@@ -165,6 +165,13 @@ sed -i "s|opt/kernel|https://github.com/breakingbadboy/OpenWrt/releases/tag/kern
 sed -i "s|ARMv8|ARMv8(lede_js)|g" feeds/fichenx/luci-app-amlogic/root/etc/config/amlogic
 #sed -i "s|.img.gz|..OPENWRT_SUFFIX|g" package/luci-app-amlogic/root/etc/config/amlogic
 
+#overlay 压缩级别 zstd:6 -> zstd:1（S905X3 弱 CPU，zstd:6 在写 overlay 时开销明显；
+#该脚本在固件更新时写入新 rootfs 的挂载参数与 rootflags，改这里才能让刷机后真正生效）
+for f in package/luci-app-amlogic/root/usr/sbin/openwrt-update-amlogic \
+         feeds/fichenx/luci-app-amlogic/root/usr/sbin/openwrt-update-amlogic; do
+	[ -f "$f" ] && sed -i 's/^ZSTD_LEVEL=.*/ZSTD_LEVEL=1/' "$f"
+done
+
 
 
 #nps（修改nps源为yisier）

@@ -262,7 +262,7 @@ if [ $? -ne 0 ]; then
 fi
 
 echo "Mount [ ${LOOP_DEV}p2 ] -> [ ${P2} ] ... "
-ZSTD_LEVEL=6
+ZSTD_LEVEL=1
 mount -t btrfs -o ro,compress=zstd:${ZSTD_LEVEL} ${LOOP_DEV}p2 ${P2}
 if [ $? -ne 0 ]; then
     echo "Mount p2 [ ${LOOP_DEV}p2 ] failed!"
