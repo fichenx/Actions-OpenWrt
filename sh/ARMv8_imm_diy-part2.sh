@@ -494,8 +494,8 @@ HDEOF
 chmod +x package/base-files/files/etc/uci-defaults/99-hdd-tune
 
 # LuCI「上传安装」默认执行 apk add /tmp/upload.apk，而 apk 对本地包强制验签，
-# 第三方主题/插件的包会直接报 UNTRUSTED signature（exit 99）。补丁给 apk add 加
-# --allow-untrusted；仓库安装仍照常验签（仓库包由官方密钥签名）
+# 第三方主题/插件的包会直接报 UNTRUSTED signature（exit 99）。补丁给 apk add 追加
+# --allow-untrusted，界面上所有 apk 安装（含仓库安装）都不再校验签名
 PMC=feeds/luci/applications/luci-app-package-manager/root/usr/libexec/package-manager-call
 if [ -f "$PMC" ] && ! grep -q "allow-untrusted" "$PMC"; then
 	sed -i 's|pkmcmd="\$cmd \$action \$@"|apk_extra=""; case "$ipkg_bin:$action" in apk:add) apk_extra="--allow-untrusted";; esac\n\t\t\t\tpkmcmd="$cmd $action $apk_extra $@"|' "$PMC"
