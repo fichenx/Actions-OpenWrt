@@ -200,6 +200,12 @@ git_sparse_clone master https://github.com/openwrt/packages libs/libsodium && mv
 #而实际编译仍用默认-std=gnu17,导致 gl/basename-lgpl.c: error: unknown type name 'bool'
 rm -rf feeds/packages/libs/gnutls
 git_sparse_clone master https://github.com/openwrt/packages libs/gnutls && mv -n gnutls feeds/packages/libs/gnutls
+#替换libcgroup为openwrt官方版：coolsnowwolf源缺010-strerror.patch，musl下strerror_r是XSI版
+#(返回int)，api.c的cgroup_strerror返回const char*，GCC14把return strerror_r(...)的int→指针
+#转换当错误(api.c:3336 returning 'int' from 'const char *')；openwrt包带010-strerror.patch
+#(检测STRERROR_R_CHAR_P，musl走XSI分支返回errtext)修复
+rm -rf feeds/packages/libs/libcgroup
+git_sparse_clone master https://github.com/openwrt/packages libs/libcgroup && mv -n libcgroup feeds/packages/libs/libcgroup
 #修复n2n 3.0在GCC14下的编译错误:CMake已开启HAVE_ZSTD但源码未包含<zstd.h>,
 #GCC14把隐式函数声明升级为错误(src/edge_utils.c: implicit declaration of function 'ZSTD_compress')
 sed -i 's|^include \$(INCLUDE_DIR)/package.mk$|TARGET_CFLAGS += -include zstd.h\ninclude $(INCLUDE_DIR)/package.mk|' feeds/packages/net/n2n/Makefile
