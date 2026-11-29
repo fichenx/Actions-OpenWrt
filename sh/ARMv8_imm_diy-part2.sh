@@ -116,10 +116,6 @@ sed -i 's/\[services\]/\[vpn\]/g'  feeds/luci/applications/luci-app-nps/luasrc/v
 #[ -e package/lean/default-settings/files/zzz-default-settings ] && rm -rf feeds/luci/themes/luci-theme-design && git_sparse_clone main "https://github.com/fichenx/packages" "temp" luci-theme-design && mv -n luci-theme-design feeds/luci/themes/luci-theme-design
 #[ -e package/lean/default-settings/files/zzz-default-settings ] && rm -rf feeds/luci/applications/luci-app-design-config && git_sparse_clone main "https://github.com/fichenx/packages" "temp" luci-app-design-config && mv -n luci-theme-design feeds/luci/applications/luci-app-design-config
 
-#添加luci-theme-design(Js版)
-rm -rf feeds/luci/themes/luci-theme-design
-git clone -b js https://github.com/papagaye744/luci-theme-design feeds/luci/themes/luci-theme-design
-
 #新增主题：7Dollar（ucode/JS，明暗+多配色）、Aurora（Vite+Tailwind）
 #注意：diy-part2 在 feeds install -a 之后执行，直接 clone 进 feeds/luci/themes 不会生成
 #package/feeds 链接，make defconfig 会把 CONFIG_PACKAGE_luci-theme-* 当未知符号静默丢弃
@@ -141,16 +137,9 @@ git clone --depth 1 https://github.com/eamonxg/luci-theme-aurora package/custom/
 #sed -i 's|set luci.main.mediaurlbase|#set luci.main.mediaurlbase|g' package/luci-theme-opentomcat/files/30_luci-theme-opentomcat
 #sed -i 's|luci-theme-bootstrap|luci-theme-design|g' feeds/luci/collections/luci/Makefile
 
-sed -i 's/luci-theme-bootstrap/luci-theme-design/g' feeds/luci/collections/luci/Makefile
-sed -i 's/luci-theme-bootstrap/luci-theme-design/g' feeds/luci/collections/luci-light/Makefile
-sed -i 's/luci-theme-bootstrap/luci-theme-design/g' feeds/luci/collections/luci-nginx/Makefile
-sed -i 's/luci-theme-bootstrap/luci-theme-design/g' feeds/luci/collections/luci-ssl-nginx/Makefile
-
-#####design主题导航栏设置######
-#sed -i 's/shadowsocksr/openclash/g' feeds/fichenx/luci-theme-design/luasrc/view/themes/design/header.htm
-#sed -i 's|/cgi-bin/luci/admin/system/admin|/cgi-bin/luci/admin/docker/containers|g' feeds/fichenx/luci-theme-design/luasrc/view/themes/design/header.htm
-sed -i 's|/cgi-bin/luci/admin/system/admin|/cgi-bin/luci/admin/docker/containers|g' feeds/luci/themes/luci-theme-design/luasrc/view/themes/design/header.htm
-#sed -i 's/ssr.png/openclash.png/g' feeds/fichenx/luci-theme-design/luasrc/view/themes/design/header.htm
+#luci-theme-design 上游 dev/js 分支最后更新于 2023-04，适配的是旧版 LuCI，
+#在新固件（ucode LuCI）上显示异常，且没有适配新固件的分支，已移除；
+#集合仍然使用默认的 luci-theme-bootstrap，默认主题由 argon 的 uci-defaults 设置
 
 
 ##########添加&修改插件#########
@@ -376,54 +365,108 @@ sed -i 's|^\(\s*\)DEPENDS:=+kmod-nf-reject +kmod-nf-ipt +kmod-nf-log$|\1DEPENDS:
 sed -i 's|^\(\s*\)DEPENDS:=+kmod-nf-ipt +kmod-nf-log$|\1DEPENDS:=+kmod-nf-ipt +kmod-nf-log +kmod-nf-xtables|' package/kernel/linux/modules/netfilter.mk
 fi
 
-#移动硬盘调优：fstab自动挂载加noatime、hd-idle默认10分钟休眠、关闭USB自动挂起、SMB/NFS默认共享
+#移动硬盘调优（三条都已按本固件实际行为修正）：
+#1) hd-idle 配置由 /usr/sbin/hdd-sync 在每次开机、每次插盘时按实际 /dev/sd* 生成。
+#   本固件的 /etc/init.d/hd-idle 校验字段是 disk / idle_time_interval / idle_time_unit，
+#   且必须 enabled>0 才会启动；字段写错或漏 enabled 会静默不运行（曾导致硬盘从不休眠）。
+#2) fstab 的 global 段没有 options 参数，写进去的 noatime 不生效，
+#   只能靠 hdd-sync 在挂载后 remount 补上（已实测 host 上 relatime 不变）。
+#3) usb-storage delay_use=10 让 USB Hub 上双盘同时上电时枚举更稳；
+#   usbcore 关闭自动挂起，避免硬盘盒被内核挂起后掉盘。
+
+mkdir -p package/base-files/files/usr/sbin
+cat > package/base-files/files/usr/sbin/hdd-sync <<'HDEOF'
+#!/bin/sh
+# 移动硬盘辅助：同步 hd-idle 配置、补 noatime、USB 参数
+# 开机由 /etc/init.d/hdd-sync 调用，插盘由 /etc/hotplug.d/block/20-hdd-opt 调用
+
+CONF=/etc/config/hd-idle
+[ -f "$CONF" ] || : > "$CONF"
+
+# 1) 每块检测到的 /dev/sdX 补一段 hd-idle（已有段保留，不动用户改过的休眠时间）
+for d in /sys/block/sd*; do
+	[ -e "$d" ] || continue
+	name=$(basename "$d")
+	grep -qE "option disk ['\"]?${name}['\"]?$" "$CONF" && continue
+	{
+		echo ""
+		echo "config hd-idle"
+		printf "\toption disk '%s'\n" "$name"
+		printf "\toption enabled '1'\n"
+		printf "\toption idle_time_interval '15'\n"
+		printf "\toption idle_time_unit 'minutes'\n"
+	} >> "$CONF"
+done
+
+# 2) 历史配置缺 enabled 时 hd-idle 不启动，逐段补齐
+for sec in $(uci -q show hd-idle | sed -n "s/^hd-idle\.\([^.=]*\)\.disk=.*/\1/p"); do
+	[ "$(uci -q get hd-idle.$sec.enabled)" = "1" ] || uci -q set hd-idle.$sec.enabled='1'
+done
+uci -q commit hd-idle
+
+# 3) 已挂载的移动硬盘/eMMC 共享分区补 noatime
+for mp in $(mount | sed -n 's#^/dev/[^ ]* on \(/mnt/[^ ]*\) type [a-z0-9]*.*#\1#p'); do
+	mount -o remount,noatime "$mp" 2>/dev/null
+done
+
+# 4) USB 参数：关闭自动挂起、增加枚举延时
+[ -w /sys/module/usbcore/parameters/autosuspend ] && echo -1 > /sys/module/usbcore/parameters/autosuspend 2>/dev/null
+[ -w /sys/module/usb_storage/parameters/delay_use ] && echo 10 > /sys/module/usb_storage/parameters/delay_use 2>/dev/null
+
+# 5) 确保 hd-idle 运行
+/etc/init.d/hd-idle enable 2>/dev/null
+/etc/init.d/hd-idle restart 2>/dev/null
+
+exit 0
+HDEOF
+chmod +x package/base-files/files/usr/sbin/hdd-sync
+
+mkdir -p package/base-files/files/etc/init.d
+cat > package/base-files/files/etc/init.d/hdd-sync <<'HDEOF'
+#!/bin/sh /etc/rc.common
+
+START=45
+STOP=10
+
+start() {
+	/usr/sbin/hdd-sync
+}
+HDEOF
+chmod +x package/base-files/files/etc/init.d/hdd-sync
+
+mkdir -p package/base-files/files/etc/hotplug.d/block
+cat > package/base-files/files/etc/hotplug.d/block/20-hdd-opt <<'HDEOF'
+#!/bin/sh
+# 新硬盘插入后同步 hd-idle 配置并补 noatime
+[ "$ACTION" = "add" ] || exit 0
+case "$DEVNAME" in
+	/dev/sd*) ;;
+	*) exit 0 ;;
+esac
+sleep 2
+/usr/sbin/hdd-sync
+HDEOF
+chmod +x package/base-files/files/etc/hotplug.d/block/20-hdd-opt
+
 mkdir -p package/base-files/files/etc/uci-defaults
 cat > package/base-files/files/etc/uci-defaults/99-hdd-tune <<'HDEOF'
 #!/bin/sh
-# 移动硬盘调优：noatime、hd-idle、USB 不自动挂起、SMB/NFS 默认共享
+# 首次启动执行一次：启用 hdd-sync、设置 SMB 默认共享
 
-# 1. fstab 自动挂载加 noatime（减少写放大，延长移动硬盘寿命）
-uci -q set fstab.@global[0].options='noatime'
-uci commit fstab
+/etc/init.d/hdd-sync enable 2>/dev/null
+/usr/sbin/hdd-sync
 
-# 2. hd-idle 默认 10 分钟无 IO 休眠（机械盘省电延寿）
-if [ ! -f /etc/config/hd-idle ]; then
-cat > /etc/config/hd-idle <<'EOF'
-config hd-idle
-	option idle_time 10
-	option unit 'minutes'
-	option enabled 1
-EOF
-fi
-/etc/init.d/hd-idle enable 2>/dev/null
-
-# 3. 关闭 USB 自动挂起（避免硬盘盒被误挂起后掉盘）
-if ! grep -q 'usbcore.autosuspend' /etc/rc.local; then
-	sed -i '/^exit 0/i echo -1 > /sys/module/usbcore/parameters/autosuspend' /etc/rc.local
-fi
-
-# 4. SMB 默认共享 /mnt/sda1（仅当无共享配置时）
+# SMB 默认共享 /mnt（仅当没有任何共享配置时；双盘场景不写死单盘路径）
 if [ -f /etc/config/samba4 ] && ! uci -q get samba4.@share[0]; then
 	uci -q batch <<EOF
 add samba4 share
-set samba4.@share[-1].name='sda1'
-set samba4.@share[-1].path='/mnt/sda1'
+set samba4.@share[-1].name='usb'
+set samba4.@share[-1].path='/mnt'
 set samba4.@share[-1].read_only='no'
 set samba4.@share[-1].guest_ok='yes'
 set samba4.@share[-1].create_mask='0666'
 set samba4.@share[-1].dir_mask='0777'
 commit samba4
-EOF
-fi
-
-# 5. NFS 默认导出 /mnt/sda1（仅当无导出时）
-if [ -f /etc/config/nfs ] && ! uci -q get nfs.@export[0]; then
-	uci -q batch <<EOF
-add nfs export
-set nfs.@export[-1].path='/mnt/sda1'
-set nfs.@export[-1].clients='192.168.123.0/24'
-set nfs.@export[-1].options='rw,sync,no_subtree_check,no_root_squash'
-commit nfs
 EOF
 fi
 
