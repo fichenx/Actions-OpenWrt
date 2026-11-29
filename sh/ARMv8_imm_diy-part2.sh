@@ -121,10 +121,15 @@ rm -rf feeds/luci/themes/luci-theme-design
 git clone -b js https://github.com/papagaye744/luci-theme-design feeds/luci/themes/luci-theme-design
 
 #新增主题：7Dollar（ucode/JS，明暗+多配色）、Aurora（Vite+Tailwind）
-rm -rf feeds/luci/themes/luci-theme-7dollar
-git clone --depth 1 https://github.com/itsmaiGe/luci-theme-7dollar feeds/luci/themes/luci-theme-7dollar || echo "警告：luci-theme-7dollar 克隆失败"
-rm -rf feeds/luci/themes/luci-theme-aurora
-git clone --depth 1 https://github.com/eamonxg/luci-theme-aurora feeds/luci/themes/luci-theme-aurora || echo "警告：luci-theme-aurora 克隆失败"
+#注意：diy-part2 在 feeds install -a 之后执行，直接 clone 进 feeds/luci/themes 不会生成
+#package/feeds 链接，make defconfig 会把 CONFIG_PACKAGE_luci-theme-* 当未知符号静默丢弃
+#（曾导致固件里只有 argon/design，没有这两款）。改为放入 package/custom（始终参与扫描），
+#并清理 feeds 下的旧位置避免重复定义
+mkdir -p package/custom
+rm -rf feeds/luci/themes/luci-theme-7dollar feeds/luci/themes/luci-theme-aurora
+rm -rf package/custom/luci-theme-7dollar package/custom/luci-theme-aurora
+git clone --depth 1 https://github.com/itsmaiGe/luci-theme-7dollar package/custom/luci-theme-7dollar || echo "警告：luci-theme-7dollar 克隆失败"
+git clone --depth 1 https://github.com/eamonxg/luci-theme-aurora package/custom/luci-theme-aurora || echo "警告：luci-theme-aurora 克隆失败"
 
 #修改默认主题
 #sed -i 's|set luci.main.mediaurlbase|#set luci.main.mediaurlbase|g' feeds/luci/themes/luci-theme-argon/root/etc/uci-defaults/30_luci-theme-argon
