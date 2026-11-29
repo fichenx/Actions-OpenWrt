@@ -389,6 +389,28 @@ sed -i '/CONFIG_PACKAGE_rtp2httpd=y/d' .config
 rm -rf package/naiveproxy
 git_sparse_clone main https://github.com/fichenx/openwrt-package naiveproxy && mv -n naiveproxy package/naiveproxy
 
+#修复lsof/lrzsz在GCC14下的编译失败：
+#1) lsof 4.94 的 dproc.c 在调用 enter_evtfdinfo() 处看不到原型（lib/proto.h里的声明
+#   与调用点的条件编译宏不一致），GCC14 默认把 implicit-function-declaration 当错误：
+#   dproc.c:1376:29: error: implicit declaration of function 'enter_evtfdinfo'
+#   该函数本身仍会编译进 dnode.o，降级为警告即可正常链接
+#2) lrzsz 0.12.21 是1999年的 autoconf 2.13 工程，configure 的探测程序使用隐式声明/
+#   隐式int，GCC14 直接判错，报 C compiler cannot create executables；
+#   另外旧 configure 对 ccache 包装过的 CC 探测不可靠（与icu同源问题），故去掉ccache
+if [ -f feeds/packages/utils/lsof/Makefile ] && ! grep -q 'gcc14-implicit' feeds/packages/utils/lsof/Makefile; then
+  cat >> feeds/packages/utils/lsof/Makefile <<'EOF'
+#gcc14-implicit
+TARGET_CFLAGS += -Wno-error=implicit-function-declaration
+EOF
+fi
+if [ -f feeds/packages/utils/lrzsz/Makefile ] && ! grep -q 'gcc14-implicit' feeds/packages/utils/lrzsz/Makefile; then
+  cat >> feeds/packages/utils/lrzsz/Makefile <<'EOF'
+#gcc14-implicit
+TARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion
+TARGET_CONFIGURE_OPTS:=$(subst ccache ,,$(TARGET_CONFIGURE_OPTS))
+EOF
+fi
+
 
 echo "========================="
 echo " 自定义(fichen) 配置完成……"
