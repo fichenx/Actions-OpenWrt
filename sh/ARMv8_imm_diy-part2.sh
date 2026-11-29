@@ -127,6 +127,22 @@ rm -rf package/custom/luci-theme-7dollar package/custom/luci-theme-aurora
 git clone --depth 1 https://github.com/itsmaiGe/luci-theme-7dollar package/custom/luci-theme-7dollar || echo "警告：luci-theme-7dollar 克隆失败"
 git clone --depth 1 https://github.com/eamonxg/luci-theme-aurora package/custom/luci-theme-aurora || echo "警告：luci-theme-aurora 克隆失败"
 
+#新增主题：Vantage（console 风格，含配套 app）、Carbon（Apple 风格）
+#Vantage 是多包仓库（主题 + 3 个 app 各自独立目录），整体放进 package/custom 会因
+#层级过深（package/custom/x/y/Makefile）不被构建系统扫描，这里逐个子目录复制出来
+rm -rf package/custom/luci-theme-vantage package/custom/luci-app-vantage \
+       package/custom/luci-app-vantage-traffic package/custom/luci-app-vantage-aps \
+       package/custom/luci-theme-carbon
+if git clone --depth 1 https://github.com/anothaDev/luci-theme-vantage /tmp/vantage-src; then
+  for d in luci-theme-vantage luci-app-vantage luci-app-vantage-traffic luci-app-vantage-aps; do
+    [ -d "/tmp/vantage-src/$d" ] && cp -a "/tmp/vantage-src/$d" package/custom/
+  done
+  rm -rf /tmp/vantage-src
+else
+  echo "警告：luci-theme-vantage 克隆失败"
+fi
+git clone --depth 1 https://github.com/mrjoechen/luci-theme-carbon package/custom/luci-theme-carbon || echo "警告：luci-theme-carbon 克隆失败"
+
 #关闭 LuCI 的 .ut 模板预编译（luci.mk 第20行 LUCI_MINIFY_UT?=1，对应 ucode -cno-interp）
 #原因：预编译在编译主机上执行，host ucode 只能解析 luci.mk 里声明为 dynlink 的 C 模块
 #（luci.core/digest/uci 等），无法解析主题自带的 .uc 模块；7dollar 的模板里有
