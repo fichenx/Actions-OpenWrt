@@ -5,7 +5,7 @@
 #========================================================================================================================
 
 name: Releases_ARMv8
-run-name: Releases - ${{ inputs.model || 'ARMv8_lede_lua'}}
+run-name: Releases - ${{ inputs.model || 'ARMv8_imm'}}
 
 on:
   repository_dispatch:
@@ -20,7 +20,7 @@ on:
         required: true
         description: Device Model
         type: choice
-        default: ARMv8_lede_lua
+        default: ARMv8_imm
         options:
           - ARMv8_lede_lua
           - ARMv8_lede_js
@@ -43,15 +43,15 @@ env:
   #REPO_URL: https://github.com/coolsnowwolf/lede
   REPO_BRANCH: master
   FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: config/${{ inputs.model || 'ARMv8_lede_lua'}}.config
+  CONFIG_FILE: config/${{ inputs.model || 'ARMv8_imm'}}.config
   DIY_feeds_SH: sh/lede_diy-part1.sh
-  DIY_my_SH: sh/${{ inputs.model || 'ARMv8_lede_lua'}}_diy-part2.sh
+  DIY_my_SH: sh/${{ inputs.model || 'ARMv8_imm'}}_diy-part2.sh
   UPLOAD_FIRMWARE: false
   UPLOAD_RELEASE: true
   RECENT_LASTEST: 30
   TZ: Asia/Shanghai
-  FILE_NAME: ${{ inputs.model || 'ARMv8_lede_lua'}}_FG
-  PRODUCT_NAME: ${{ inputs.model || 'ARMv8_lede_lua'}}
+  FILE_NAME: ${{ inputs.model || 'ARMv8_imm'}}_FG
+  PRODUCT_NAME: ${{ inputs.model || 'ARMv8_imm'}}
 
 jobs:
   build:
@@ -62,7 +62,7 @@ jobs:
 
     - name: 设置固件源
       run: |
-        if [ "${{ inputs.model }}" = "ARMv8_imm" ]; then
+        if [ "${{ inputs.model || 'ARMv8_imm' }}" = "ARMv8_imm" ]; then
             echo "REPO_URL=https://github.com/immortalwrt/immortalwrt" >> $GITHUB_ENV
             echo "REPO=immortalwrt" >> $GITHUB_ENV
           else
@@ -77,7 +77,7 @@ jobs:
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        if [ "${{ inputs.model }}" = "ARMv8_imm" ]; then
+        if [ "${{ inputs.model || 'ARMv8_imm' }}" = "ARMv8_imm" ]; then
             sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
             sudo -E apt -yqq install dos2unix
             sudo -E apt -yqq install libfuse-dev
@@ -126,7 +126,7 @@ jobs:
 
     - name: 创建模拟物理磁盘
       run: |
-        if [ "${{ inputs.model }}" = "ARMv8_imm" ]; then
+        if [ "${{ inputs.model || 'ARMv8_imm' }}" = "ARMv8_imm" ]; then
           echo "ARMv8_imm 不需要创建模拟物理磁盘，跳过此步骤"
           sudo mkdir -p /builder
           sudo chown -R runner.runner /builder
@@ -175,11 +175,11 @@ jobs:
     #本工作流仅从底包Release下载rootfs并做ophub打包，不在本地编译，
     #故不配置staging/ccache缓存（原缓存步骤恢复后无人写入、保存的是空目录，徒占10G配额）。
 
-#    - name: 将${{ inputs.model || 'ARMv8_lede_lua'}}打包为OpenWrt
+#    - name: 将${{ inputs.model || 'ARMv8_imm'}}打包为OpenWrt
 #      if: (!cancelled())
 #      uses: ophub/flippy-openwrt-actions@0.1.0
 #      env:
-#        OPENWRT_ARMVIRT: https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_lede_lua'}}_raw/${{ env.REPO }}-armsr-armv8-generic-rootfs.tar.gz
+#        OPENWRT_ARMVIRT: https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_imm'}}_raw/${{ env.REPO }}-armsr-armv8-generic-rootfs.tar.gz
 #        PACKAGE_SOC: s905d_s905x3
 #        WHOAMI: fichen
 #        KERNEL_VERSION_NAME: 5.4.210_5.10.136_5.15.74_6.1.20_6.6.27_6.12.32
@@ -188,14 +188,14 @@ jobs:
 #        GZIP_IMGS: .gz
 #        GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
-    - name: 将${{ inputs.model || 'ARMv8_lede_lua'}}打包为OpenWrt（ophub 版本）
+    - name: 将${{ inputs.model || 'ARMv8_imm'}}打包为OpenWrt（ophub 版本）
       id: pack_ophub
       if: (!cancelled())
       continue-on-error: true
       uses: ophub/flippy-openwrt-actions@main
       env:
         KERNEL_REPO_URL: ophub/flippy-openwrt-actions
-        OPENWRT_ARMVIRT: https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_lede_lua'}}_raw/${{ env.REPO }}-armsr-armv8-generic-rootfs.tar.gz
+        OPENWRT_ARMVIRT: https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_imm'}}_raw/${{ env.REPO }}-armsr-armv8-generic-rootfs.tar.gz
         PACKAGE_SOC: s905d_s905x3
         WHOAMI: fichenx
         KERNEL_VERSION_NAME: 5.4.210_5.10.136_5.15.74_6.1.20_6.6.27_6.12.32_6.18.9
@@ -208,7 +208,7 @@ jobs:
   #    if: (!cancelled()) && steps.pack_ophub.outcome == 'failure'
   #    uses: fichenx/flippy-openwrt-actions@main
   #    env:
-  #      OPENWRT_ARMVIRT: https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_lede_lua'}}_raw/${{ env.REPO }}-armsr-armv8-generic-rootfs.tar.gz
+  #      OPENWRT_ARMVIRT: https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_imm'}}_raw/${{ env.REPO }}-armsr-armv8-generic-rootfs.tar.gz
   #      PACKAGE_SOC: s905d_s905x3
   #      WHOAMI: fichenx
   #      KERNEL_VERSION_NAME: 5.4.210_5.10.136_5.15.74_6.1.20_6.6.27_6.12.32
@@ -231,12 +231,12 @@ jobs:
 
     - name: 从底包中下载所需文件
       run: |
-        wget -O ${{ env.PACKAGED_OUTPUTPATH }}/Packages.tar.gz https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_lede_lua'}}_raw/Packages.tar.gz
-        wget -O ${{ env.PACKAGED_OUTPUTPATH }}/${{ env.REPO }}-armsr-armv8-generic.manifest https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_lede_lua'}}_raw/${{ env.REPO }}-armsr-armv8-generic.manifest
+        wget -O ${{ env.PACKAGED_OUTPUTPATH }}/Packages.tar.gz https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_imm'}}_raw/Packages.tar.gz
+        wget -O ${{ env.PACKAGED_OUTPUTPATH }}/${{ env.REPO }}-armsr-armv8-generic.manifest https://github.com/fichenx/Actions-OpenWrt/releases/download/${{ inputs.model || 'ARMv8_imm'}}_raw/${{ env.REPO }}-armsr-armv8-generic.manifest
   
     - name: 准备发布简介
       run: |
-        echo "${{ inputs.model || 'ARMv8_lede_lua'}} Openwrt 固件配置：" > release_body.txt
+        echo "${{ inputs.model || 'ARMv8_imm'}} Openwrt 固件配置：" > release_body.txt
         echo "IP:192.168.123.2" >> release_body.txt
         echo "WEB登陆账户：root" >> release_body.txt
         echo "密码：password" >> release_body.txt
