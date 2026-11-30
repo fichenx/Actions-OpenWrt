@@ -410,6 +410,16 @@ TARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=implicit-in
 TARGET_CONFIGURE_OPTS:=$(subst ccache ,,$(TARGET_CONFIGURE_OPTS))
 EOF
 fi
+#3) lvm2 2.03.17 的 device/device_id.c 直接调用 basename() 但没有包含 libgen.h，
+#   GCC14 报 implicit declaration + int-conversion（make[5]: device/device_id.o Error 1）。
+#   用 -include libgen.h 让原型可见，而不是降级为警告——否则 basename 返回值会被
+#   截断成 int，运行时按指针使用会直接崩溃
+if [ -f feeds/packages/utils/lvm2/Makefile ] && ! grep -q 'gcc14-basename' feeds/packages/utils/lvm2/Makefile; then
+  cat >> feeds/packages/utils/lvm2/Makefile <<'EOF'
+#gcc14-basename
+TARGET_CFLAGS += -include libgen.h
+EOF
+fi
 
 
 echo "========================="
