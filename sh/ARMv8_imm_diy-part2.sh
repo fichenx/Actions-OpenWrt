@@ -567,5 +567,14 @@ chmod +x package/base-files/files/etc/init.d/apk-feedfix
 mkdir -p package/base-files/files/etc/rc.d
 ln -sf ../init.d/apk-feedfix package/base-files/files/etc/rc.d/S19apk-feedfix
 
+#5) 强制移除 cpustat（perl 脚本，登录横幅 30-sysinfo.sh 调 4 次，perl 5.44
+#   下 perlbase-* 拆分太碎，hires.so 与 hires.pm 版本漂移后连不上）。
+#   横幅脚本本身已完整实现无 cpustat 的纯 shell fallback（uptime/
+#   /proc/cpuinfo 等），只要 /usr/bin/cpustat 不存在就会走 fallback 分支。
+#   因此 config 里也不再装 perl 全家桶（之前装 perl + perlbase-* 就是为了 cpustat）。
+find package -name cpustat -path '*/files/*' 2>/dev/null | while read f; do rm -f "$f"; done
+# 如果 cpustat 来自某个单独的 feed 包，直接从 .config 去掉它
+sed -i '/^CONFIG_PACKAGE_cpustat=y$/d' .config
+
 echo "========================="
 echo " 自定义(ARMv8_imm_diy-part2) 配置完成……"
