@@ -424,6 +424,17 @@ if [ -f feeds/packages/utils/lvm2/Makefile ] && ! grep -q 'gcc14-basename' feeds
 TARGET_CFLAGS += -include libgen.h
 EOF
 fi
+#4) less 563: configure 探测 terminfo 时用 AC_TRY_LINK([tgetent(0,0); tgetflag(0); tgetnum(0);
+#   tgetstr(0,0);])，探测程序不含任何头文件 → 全是隐式函数声明。GCC14 默认把
+#   implicit-function-declaration 判为错误，导致 -lncursesw/-lncurses 等探测全部失败，
+#   最终报 "Cannot find terminal libraries - configure failed"。降级为警告即可，
+#   这些符号实际都在 libncursesw 里，链接正常
+if [ -f feeds/packages/utils/less/Makefile ] && ! grep -q 'gcc14-implicit' feeds/packages/utils/less/Makefile; then
+  cat >> feeds/packages/utils/less/Makefile <<'EOF'
+#gcc14-implicit
+TARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=int-conversion
+EOF
+fi
 
 
 echo "========================="
