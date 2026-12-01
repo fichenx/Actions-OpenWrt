@@ -398,10 +398,14 @@ TARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=implicit-in
 TARGET_CONFIGURE_OPTS:=$(subst ccache ,,$(TARGET_CONFIGURE_OPTS))
 EOF
 fi
-#3) lvm2 2.03.17 的 device/device_id.c 调用 basename() 但没有包含 libgen.h，
-#   GCC14 报 implicit declaration + int-conversion（device/device_id.o Error 1）。
-#   用 -include libgen.h 让原型可见，而不是降级为警告——否则 basename 返回值会被
-#   截断成 int，运行时当指针用会直接崩溃
+#3) lvm2: coolsnowwolf 自带 2.03.17，device/device_id.c 调用 basename() 没 include libgen.h，
+#   GCC14 报 implicit declaration + int-conversion。更致命的是 lvm2 自身 make.tmpl 会忽略
+#   OpenWrt 包 Makefile 传的 CFLAGS，导致之前追加 -include libgen.h 完全不生效（构建日志
+#   里 GCC 命令行没有该参数）。直接替换成 OpenWrt 官方最新版（2.03.44），新版源码结构更合理，
+#   即使 basename 问题仍在，官方包的 Build/Compile 直接把 TARGET_CFLAGS 透传给 make 变量
+#   CFLAGS，兜底追加的 -include libgen.h 能正确生效
+rm -rf feeds/packages/utils/lvm2
+git_sparse_clone master https://github.com/openwrt/packages utils/lvm2 && mv -n lvm2 feeds/packages/utils/lvm2
 if [ -f feeds/packages/utils/lvm2/Makefile ] && ! grep -q 'gcc14-basename' feeds/packages/utils/lvm2/Makefile; then
   cat >> feeds/packages/utils/lvm2/Makefile <<'EOF'
 #gcc14-basename
