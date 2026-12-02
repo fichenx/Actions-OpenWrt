@@ -379,50 +379,26 @@ sed -i 's|CONFIG_PACKAGE_libnetwork=y|# CONFIG_PACKAGE_libnetwork is not set|g' 
 rm -rf package/naiveproxy
 git_sparse_clone main https://github.com/fichenx/openwrt-package naiveproxy && mv -n naiveproxy package/naiveproxy
 
-#修复lsof/lrzsz在GCC14下的编译失败：
-#1) lsof 4.94 的 dproc.c 在调用 enter_evtfdinfo() 处看不到原型（lib/proto.h里的声明
-#   与调用点的条件编译宏不一致），GCC14 默认把 implicit-function-declaration 当错误
-#2) lrzsz 0.12.21 是1999年的 autoconf 2.13 工程，configure 探测程序使用隐式声明/
-#   隐式int，GCC14 直接判错，报 C compiler cannot create executables；
-#   旧 configure 对 ccache 包装过的 CC 探测也不可靠（与icu同源问题），故去掉ccache
-if [ -f feeds/packages/utils/lsof/Makefile ] && ! grep -q 'gcc14-implicit' feeds/packages/utils/lsof/Makefile; then
-  cat >> feeds/packages/utils/lsof/Makefile <<'EOF'
-#gcc14-implicit
-TARGET_CFLAGS += -Wno-error=implicit-function-declaration
-EOF
+#修复GCC14把隐式声明类诊断默认判错导致的编译失败（lsof / less / lrzsz 等）
+#GCC14 起 implicit-function-declaration、implicit-int、int-conversion 默认判为 error：
+#  - lsof 4.94: dproc.c 调用 enter_evtfdinfo() 处无可见原型
+#  - less 563: configure 探测 terminfo 的 AC_TRY_LINK 测试程序不含任何头文件
+#  - lrzsz 0.12.21: 1999年的 autoconf 2.13 编译器自检 main(){return(0);} 触发 -Wimplicit-int
+#实测往单个包的 Makefile 末尾追加 TARGET_CFLAGS 不生效（构建日志里 GCC 命令行没有该标志），
+#故直接在LEDE全局 rules.mk 的 TARGET_CFLAGS 定义行后插入降级标志，一次覆盖全部目标包；
+#只把这三类诊断从 error 降为 warning，不影响其它 -Werror 检查（幂等）
+if [ -f rules.mk ] && ! grep -q 'gcc14-implicit' rules.mk; then
+  sed -i 's|^TARGET_CFLAGS:=.*$|&\n#gcc14-implicit\nTARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion|' rules.mk
 fi
-if [ -f feeds/packages/utils/lrzsz/Makefile ] && ! grep -q 'gcc14-implicit' feeds/packages/utils/lrzsz/Makefile; then
-  cat >> feeds/packages/utils/lrzsz/Makefile <<'EOF'
-#gcc14-implicit
-TARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion
-TARGET_CONFIGURE_OPTS:=$(subst ccache ,,$(TARGET_CONFIGURE_OPTS))
-EOF
-fi
-#3) lvm2: coolsnowwolf 自带 2.03.17，device/device_id.c 调用 basename() 没 include libgen.h，
-#   GCC14 报 implicit declaration + int-conversion。更致命的是 lvm2 自身 make.tmpl 会忽略
-#   OpenWrt 包 Makefile 传的 CFLAGS，导致之前追加 -include libgen.h 完全不生效（构建日志
-#   里 GCC 命令行没有该参数）。直接替换成 OpenWrt 官方最新版（2.03.44），新版源码结构更合理，
-#   即使 basename 问题仍在，官方包的 Build/Compile 直接把 TARGET_CFLAGS 透传给 make 变量
-#   CFLAGS，兜底追加的 -include libgen.h 能正确生效
+echo "GCC14 隐式声明降级标志:"
+grep -n 'gcc14-implicit\|Wno-error=implicit' rules.mk | sed 's/^/  /'
+
+#修复lvm2在GCC14下的编译失败：coolsnowwolf 自带 2.03.17，device/device_id.c 调用
+#basename() 没 include libgen.h，GCC14 报 implicit declaration + int-conversion；
+#且 lvm2 自身 make.tmpl 会忽略包 Makefile 传入的 CFLAGS，逐包追加标志不生效。
+#直接替换为 OpenWrt 官方最新版（2.03.44，自带 0001-include-libgen.h-for-basename.patch）
 rm -rf feeds/packages/utils/lvm2
 git_sparse_clone master https://github.com/openwrt/packages utils/lvm2 && mv -n lvm2 feeds/packages/utils/lvm2
-if [ -f feeds/packages/utils/lvm2/Makefile ] && ! grep -q 'gcc14-basename' feeds/packages/utils/lvm2/Makefile; then
-  cat >> feeds/packages/utils/lvm2/Makefile <<'EOF'
-#gcc14-basename
-TARGET_CFLAGS += -include libgen.h
-EOF
-fi
-#4) less 563: configure 探测 terminfo 时用 AC_TRY_LINK([tgetent(0,0); tgetflag(0); tgetnum(0);
-#   tgetstr(0,0);])，探测程序不含任何头文件 → 全是隐式函数声明。GCC14 默认把
-#   implicit-function-declaration 判为错误，导致 -lncursesw/-lncurses 等探测全部失败，
-#   最终报 "Cannot find terminal libraries - configure failed"。降级为警告即可，
-#   这些符号实际都在 libncursesw 里，链接正常
-if [ -f feeds/packages/utils/less/Makefile ] && ! grep -q 'gcc14-implicit' feeds/packages/utils/less/Makefile; then
-  cat >> feeds/packages/utils/less/Makefile <<'EOF'
-#gcc14-implicit
-TARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=int-conversion
-EOF
-fi
 
 echo "========================="
 echo " 自定义(fichen) 配置完成……"
