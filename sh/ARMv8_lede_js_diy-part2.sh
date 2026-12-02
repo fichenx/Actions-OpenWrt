@@ -379,16 +379,18 @@ sed -i 's|CONFIG_PACKAGE_libnetwork=y|# CONFIG_PACKAGE_libnetwork is not set|g' 
 rm -rf package/naiveproxy
 git_sparse_clone main https://github.com/fichenx/openwrt-package naiveproxy && mv -n naiveproxy package/naiveproxy
 
-#修复GCC14把隐式声明类诊断默认判错导致的编译失败（lsof / less / lrzsz 等）
-#GCC14 起 implicit-function-declaration、implicit-int、int-conversion 默认判为 error：
-#  - lsof 4.94: dproc.c 调用 enter_evtfdinfo() 处无可见原型
-#  - less 563: configure 探测 terminfo 的 AC_TRY_LINK 测试程序不含任何头文件
-#  - lrzsz 0.12.21: 1999年的 autoconf 2.13 编译器自检 main(){return(0);} 触发 -Wimplicit-int
+#修复GCC14把隐式声明/指针类型等老代码诊断默认判错导致的编译失败（lsof / less / lrzsz / lua-openssl 等）
+#GCC14 起 implicit-function-declaration、implicit-int、int-conversion、incompatible-pointer-types、
+#return-mismatch 默认判为 error（这些在 GCC13 及更早都只是 warning）：
+#  - lsof 4.94: dproc.c 调用 enter_evtfdinfo() 处无可见原型（implicit-function-declaration）
+#  - less 563: configure 探测 terminfo 的 AC_TRY_LINK 测试程序不含任何头文件（implicit-function-declaration）
+#  - lrzsz 0.12.21: 1999年 autoconf 2.13 编译器自检 main(){return(0);}（implicit-int）
+#  - lua-openssl: src/ocsp.c 给 PEM_ASN1_read_bio 传不兼容指针（incompatible-pointer-types）
 #实测往单个包的 Makefile 末尾追加 TARGET_CFLAGS 不生效（构建日志里 GCC 命令行没有该标志），
 #故直接在LEDE全局 rules.mk 的 TARGET_CFLAGS 定义行后插入降级标志，一次覆盖全部目标包；
-#只把这三类诊断从 error 降为 warning，不影响其它 -Werror 检查（幂等）
+#只把上述诊断从 error 降为 warning，不影响其它 -Werror 检查（幂等）
 if [ -f rules.mk ] && ! grep -q 'gcc14-implicit' rules.mk; then
-  sed -i 's|^TARGET_CFLAGS:=.*$|&\n#gcc14-implicit\nTARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion|' rules.mk
+  sed -i 's|^TARGET_CFLAGS:=.*$|&\n#gcc14-implicit\nTARGET_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=return-mismatch|' rules.mk
 fi
 echo "GCC14 隐式声明降级标志:"
 grep -n 'gcc14-implicit\|Wno-error=implicit' rules.mk | sed 's/^/  /'
