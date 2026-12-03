@@ -402,5 +402,19 @@ grep -n 'gcc14-implicit\|Wno-error=implicit' rules.mk | sed 's/^/  /'
 rm -rf feeds/packages/utils/lvm2
 git_sparse_clone master https://github.com/openwrt/packages utils/lvm2 && mv -n lvm2 feeds/packages/utils/lvm2
 
+#兼容内核 6.18.66 与 mac80211/backports 6.18.39 的 API 不匹配：
+#内核把 wireless_nlevent_flush() 改成接收 struct net*（netns 支持），而 backports 的
+#net/wireless/core.c 仍按无参调用，报 "too few arguments to function 'wireless_nlevent_flush'"。
+#在 mac80211 包 Prepare 之后给该调用补上 dev_net(dev) 参数（只改源码文本，幂等）
+if [ -f package/kernel/mac80211/Makefile ] && ! grep -q 'wireless_nlevent_flush(dev_net(dev))' package/kernel/mac80211/Makefile; then
+  {
+    echo '#kernel-6.18.66-compat'
+    echo 'define wireless_nlevent_compat'
+    printf '\t%s\n' '$(SED) "s|wireless_nlevent_flush();|wireless_nlevent_flush(dev_net(dev));|" $(PKG_BUILD_DIR)/net/wireless/core.c'
+    echo 'endef'
+    echo 'Hooks/Prepare/Post += wireless_nlevent_compat'
+  } >> package/kernel/mac80211/Makefile
+fi
+
 echo "========================="
 echo " 自定义(fichen) 配置完成……"
