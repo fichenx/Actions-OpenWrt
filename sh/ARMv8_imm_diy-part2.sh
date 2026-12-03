@@ -143,6 +143,17 @@ else
 fi
 git clone --depth 1 https://github.com/mrjoechen/luci-theme-carbon package/custom/luci-theme-carbon || echo "警告：luci-theme-carbon 克隆失败"
 
+#修复 carbon 主题概览「外网 IP / 外网 IPv6」显示为本地地址的问题：
+#主题默认读“带默认路由的上行接口地址”，旁路由（无 wan、默认路由走 lan）下回退成
+#局域网地址，与「局域网 IP」重复；IPv6 也只显示本机接口地址且被 CSS 截断。
+#构建期直接给主题打补丁：新增公网探测 RPC（120s 缓存+文件锁）并并入主题 ACL，
+#前端优先展示探测到的真实公网地址，CSS 不再截断 IPv6。失败不阻断编译。
+if [ -d package/custom/luci-theme-carbon ] && command -v python3 >/dev/null 2>&1; then
+  python3 "$(dirname "$0")/patch-carbon-theme.py" package/custom/luci-theme-carbon || echo "警告：carbon 主题补丁应用失败"
+else
+  echo "警告：跳过 carbon 主题补丁（目录不存在或无 python3）"
+fi
+
 #关闭 LuCI 的 .ut 模板预编译（luci.mk 第20行 LUCI_MINIFY_UT?=1，对应 ucode -cno-interp）
 #原因：预编译在编译主机上执行，host ucode 只能解析 luci.mk 里声明为 dynlink 的 C 模块
 #（luci.core/digest/uci 等），无法解析主题自带的 .uc 模块；7dollar 的模板里有
