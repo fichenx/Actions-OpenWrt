@@ -61,11 +61,11 @@ jobs:
           sudo -E timedatectl set-timezone "Asia/Shanghai"
           export BUILD_DATE=$(TZ=UTC-8 date +"%y.%m.%d_%H.%M.%S")
           echo "BUILD_DATE=$BUILD_DATE" >> $GITHUB_ENV
-          export BUILD_SRC=$(awk -F"=" '/REPO_URL/ {print $NF}' "./compilecfg/${{ inputs.model || 'RedMi-AX6_plus_imm'}}.ini")
+          export BUILD_SRC=$(awk -F"=" '/REPO_URL/ {print $NF}' "./wrt_core/compilecfg/${{ inputs.model || 'RedMi-AX6_plus_imm'}}.ini")
           echo "BUILD_SRC=$BUILD_SRC" >> $GITHUB_ENV
 
       - name: 克隆固件代码
-        run: ./wrt_core/pre_clone_action.sh ${{ inputs.model || 'RedMi-AX6_plus_imm'}}
+        run: ./wrt_core/ci/pre_clone_action.sh ${{ inputs.model || 'RedMi-AX6_plus_imm'}}
 
       - name: 设置缓存标识
         run: |
