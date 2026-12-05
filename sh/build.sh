@@ -3,9 +3,7 @@
 set -e
 
 # 所有构建路径以脚本所在仓库为锚，不依赖调用目录。
-# 本脚本位于 <仓库>/sh/ 下，仓库根目录是它的上一级。
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 BASE_PATH="$REPO_ROOT/wrt_core"
 
 Dev=$1
