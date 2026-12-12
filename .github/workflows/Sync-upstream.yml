@@ -69,6 +69,12 @@ jobs:
                -e "/\$BASE_PATH\/update\.sh/a $GITHUB_WORKSPACE/$DIY_my_SH" \
                -e '/make -j$(($(nproc) + 1)) || make -j1 V=s/a \\ncd $BASE_PATH/../$BUILD_DIR/bin/packages\ntar -zcvf Packages.tar.gz ./*\ncp Packages.tar.gz $BASE_PATH/../$BUILD_DIR/bin/targets/\ncd "$BASE_PATH/../$BUILD_DIR"' \
                sh/build.sh
+
+        #上游 build.sh 假定自身位于仓库根目录，这里被搬到 sh/ 后必须修正，
+        #否则 BASE_PATH 会指到 sh/wrt_core，build.sh 启动即报 Config not found
+        if ! grep -qF 'REPO_ROOT=$(cd "$SCRIPT_DIR/.."' sh/build.sh; then
+          sed -i 's#^REPO_ROOT=.*#REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." \&\& pwd)#' sh/build.sh
+        fi
         
         #处理update.sh
         sed -i -e 's/192.168.1.1/192.168.123.1/' \

@@ -159,3 +159,14 @@ git_svn main https://github.com/chenmozhijin/luci-app-socat luci-app-socat
 #lua版防火墙为iptables版firewall（rootfs安装firewall而非firewall4），
 #故固定改用iptables变体依赖；仅改依赖行，不切换luci分支（幂等，未选装upnp时sed不命中也无害）
 sed -i 's|^LUCI_DEPENDS:=+miniupnpd$|LUCI_DEPENDS:=+miniupnpd-iptables|' feeds/luci/applications/luci-app-upnp/Makefile
+
+
+#########修复编译错误#########
+#coolsnowwolf/lede 已切换到 apk 打包，但 coolsnowwolf/luci 的 luci.mk 仍把
+#"git-<年.天>.<秒>-<hash>" 当作 PKG_VERSION；lede 的 scripts/apk-version.sh 只去掉
+#开头的 v，不会去掉 git-，而 apk 要求版本号以数字开头，于是 luci-compat 等包报
+#"info field 'version' has invalid value: package version is invalid"（Error 99）。
+#这里去掉 git- 前缀，使版本变成 26.xxx.yyyy~hash，与官方 apk 版 LuCI 一致
+if grep -q "printf 'git-%s.%05d-%s'" feeds/luci/luci.mk; then
+  sed -i "s|printf 'git-%s.%05d-%s'|printf '%s.%05d-%s'|" feeds/luci/luci.mk
+fi
