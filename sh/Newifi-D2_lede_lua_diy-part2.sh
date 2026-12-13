@@ -170,3 +170,8 @@ sed -i 's|^LUCI_DEPENDS:=+miniupnpd$|LUCI_DEPENDS:=+miniupnpd-iptables|' feeds/l
 if grep -q "printf 'git-%s.%05d-%s'" feeds/luci/luci.mk; then
   sed -i "s|printf 'git-%s.%05d-%s'|printf '%s.%05d-%s'|" feeds/luci/luci.mk
 fi
+
+#lede 的 DEFAULT_PACKAGES.router 默认选中 luci-app-vlmcsd；coolsnowwolf/packages 的
+#vlmcsd 也会安装 /etc/config/vlmcsd。apk 不允许同一文件归属两个包，故删除 LuCI
+#应用自带的重复配置，统一由 vlmcsd 包提供（该包的 40-vlmcsd 会迁移旧配置项）。
+rm -f feeds/luci/applications/luci-app-vlmcsd/root/etc/config/vlmcsd
