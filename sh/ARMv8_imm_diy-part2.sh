@@ -372,6 +372,13 @@ rm -rf package/libs/gettext-full
 git_sparse_clone master https://github.com/coolsnowwolf/lede package/libs/gettext-full && mv -n gettext-full package/libs/gettext-full
 rm -rf tools/gnulib
 git_sparse_clone master https://github.com/coolsnowwolf/lede tools/gnulib && mv -n gnulib tools/gnulib
+#immortalwrt已把tools/libtool升到2.6.2，其官方gettext-full会在autogen.sh前先跑
+#libtoolize刷新ltmain.sh/m4宏；换用的lede版Makefile缺这一步，导致host gettext编译报
+#"libtool: Version mismatch error. This is libtool 2.5.4, but the definition of this
+#LT_INIT comes from libtool 2.6.2"。按上游ce70be1f补回libtoolize，仅改一次
+if ! grep -q 'libtoolize --copy --force' package/libs/gettext-full/Makefile; then
+  sed -i 's|^\t\t\./autogen\.sh \\$|\t\t$(STAGING_DIR_HOST)/bin/libtoolize --copy --force \&\& \\\n\t\t$(AM_TOOL_PATHS) \\\n\t\t./autogen.sh \\|' package/libs/gettext-full/Makefile
+fi
 
 
 #取消编译libnetwork，防止出现冲突：
