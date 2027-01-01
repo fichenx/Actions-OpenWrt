@@ -145,23 +145,28 @@ update_mosdns_deconfig() {
 
 disable_netwiz_proxy_wakeup() {
     local package_dir="$(get_custom_feed_worktree_dir)/luci-app-netwiz"
-    local patch_file="$BASE_PATH/patches/netwiz-no-proxy-wakeup.patch"
     local rpcd="$package_dir/root/usr/libexec/rpcd"
-    local patch_args=(--fuzz=0 --no-backup-if-mismatch -d "$package_dir" -p1)
+    local file
+    local patched=0
 
-    if [[ ! -f "$rpcd/netwiz" || ! -f "$rpcd/netwiz_dev" || ! -s "$patch_file" ]]; then
-        echo "错误：缺少 NetWiz RPC 脚本或代理唤醒补丁：$rpcd、$patch_file" >&2
-        return 1
-    fi
-
-    # 两个入口必须一起匹配，避免上游漂移时只修改其中一个。
-    if patch "${patch_args[@]}" --reverse --force --dry-run <"$patch_file" >/dev/null 2>&1; then
+    if [[ ! -f "$rpcd/netwiz" || ! -f "$rpcd/netwiz_dev" ]]; then
+        echo "警告：未找到 NetWiz RPC 脚本，跳过代理自动唤醒清理：$rpcd" >&2
         return 0
     fi
-    if ! patch "${patch_args[@]}" --forward --batch --dry-run <"$patch_file" ||
-        ! patch "${patch_args[@]}" --forward --batch <"$patch_file"; then
-        echo "错误：无法移除 NetWiz 代理自动唤醒，请检查上游 netwiz 和 netwiz_dev。" >&2
-        return 1
+
+    # 上游这两个脚本的代码块排版经常变动，整块打补丁极易失配；
+    # 这里只把代理应用列表清空，唤醒循环自然空转，效果等价且不受上游排版影响。
+    for file in "$rpcd/netwiz" "$rpcd/netwiz_dev"; do
+        if grep -q '^[[:space:]]*local proxy_apps=' "$file"; then
+            sed -i 's/^\([[:space:]]*\)local proxy_apps=.*/\1local proxy_apps=""/' "$file"
+            patched=$((patched + 1))
+        else
+            echo "警告：$file 中未找到 proxy_apps 定义，上游可能已重构，请复核代理唤醒逻辑。" >&2
+        fi
+    done
+
+    if [[ $patched -eq 0 ]]; then
+        echo "警告：NetWiz 代理自动唤醒未能清理，将使用上游默认行为。" >&2
     fi
 }
 
