@@ -151,6 +151,41 @@ fix_compile_coremark() {
     fi
 }
 
+# immortalwrt/packages 已移除 lang/rust，而 smartdns 48.5+ 等包在解析阶段强制 include
+# feeds/packages/lang/rust/rust-package.mk，缺文件会让 make 以 "No rule to make target" 中断。
+ensure_rust_feed() {
+    local rust_dir="$BUILD_DIR/feeds/packages/lang/rust"
+    local rust_repo="https://github.com/openwrt/packages.git"
+    local rust_branch="openwrt-24.10"
+    local tmp_dir
+    local version
+
+    if [ -f "$rust_dir/rust-package.mk" ]; then
+        return 0
+    fi
+
+    echo "正在补齐 feeds/packages/lang/rust..."
+    tmp_dir=$(mktemp -d)
+    if ! git_retry clone --depth 1 -b "$rust_branch" --filter=blob:none --sparse "$rust_repo" "$tmp_dir/packages"; then
+        echo "错误：无法克隆 $rust_repo 以补齐 lang/rust" >&2
+        \rm -rf "$tmp_dir"
+        return 1
+    fi
+    if ! git -C "$tmp_dir/packages" sparse-checkout set lang/rust; then
+        echo "错误：无法从 $rust_repo 稀疏检出 lang/rust" >&2
+        \rm -rf "$tmp_dir"
+        return 1
+    fi
+
+    mkdir -p "$BUILD_DIR/feeds/packages/lang"
+    \rm -rf "$rust_dir"
+    cp -a "$tmp_dir/packages/lang/rust" "$rust_dir"
+    \rm -rf "$tmp_dir"
+
+    version=$(sed -n 's/^PKG_VERSION:=//p' "$rust_dir/Makefile" | head -n 1)
+    echo "已补齐 lang/rust（PKG_VERSION=$version）"
+}
+
 fix_rust_compile_error() {
     local rust_makefile="$BUILD_DIR/feeds/packages/lang/rust/Makefile"
     [ -f "$rust_makefile" ] || return 0

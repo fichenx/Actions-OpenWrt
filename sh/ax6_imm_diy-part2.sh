@@ -166,6 +166,7 @@ ax6_diy_part2_pre_install() {
     fix_netwiz_permissions
     update_oaf_deconfig
     add_quickfile
+    ensure_rust_feed
     fix_rust_compile_error
     update_smartdns
     update_mwan3_fw4
