@@ -3,8 +3,19 @@
 set -e
 
 # 所有构建路径以脚本所在仓库为锚，不依赖调用目录。
+# 约定：脚本在 sh/，设备资源在 res/<机型>/，配置在 config/，不再引用外部同步目录。
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-BASE_PATH="$REPO_ROOT/wrt_core"
+ORCH_ROOT="$REPO_ROOT"
+LIB_DIR="$ORCH_ROOT/sh"
+ASSET_DIR="$ORCH_ROOT/res/ax6"
+CONFIG_DIR="$ORCH_ROOT/config"
+
+# 上游源码树的固定约定与构建期常量（原先定义在外部 update.sh 中）
+FEEDS_CONF="feeds.conf.default"
+GOLANG_REPO="https://github.com/sbwml/packages_lang_golang"
+GOLANG_BRANCH="27.x"
+THEME_SET="vantage"
+LAN_ADDR="192.168.123.1"
 
 Dev=$1
 Build_Mod=$2
@@ -19,11 +30,11 @@ collect_supported_devs() {
 
     SUPPORTED_DEVS=()
 
-    for ini_file in "$BASE_PATH"/compilecfg/*.ini; do
+    for ini_file in "$CONFIG_DIR"/compilecfg/*.ini; do
         [[ -f "$ini_file" ]] || continue
 
         dev_key=$(basename "$ini_file" .ini)
-        if [[ -f "$BASE_PATH/deconfig/$dev_key.config" ]]; then
+        if [[ -f "$CONFIG_DIR/$dev_key.config" ]]; then
             SUPPORTED_DEVS+=("$dev_key")
         fi
     done
@@ -170,8 +181,8 @@ if [[ $# -eq 0 ]]; then
     fi
 fi
 
-CONFIG_FILE="$BASE_PATH/deconfig/$Dev.config"
-INI_FILE="$BASE_PATH/compilecfg/$Dev.ini"
+CONFIG_FILE="$CONFIG_DIR/$Dev.config"
+INI_FILE="$CONFIG_DIR/compilecfg/$Dev.ini"
 
 if [[ ! -f $CONFIG_FILE ]]; then
     echo "Config not found: $CONFIG_FILE"
@@ -185,17 +196,38 @@ fi
 
 validate_build_mode
 
-BASE_CONFIG_FILE="$BASE_PATH/deconfig/common/compile_base.config"
-CONFIG_FRAGMENT_DIR="$BASE_PATH/deconfig/common"
+BASE_CONFIG_FILE="$CONFIG_DIR/ax6/common/compile_base.config"
+CONFIG_FRAGMENT_DIR="$CONFIG_DIR/ax6/common"
 DEFAULT_CONFIG_FRAGMENTS=()
 ADD_CONFIG_FRAGMENT_LIST=()
 REMOVE_CONFIG_FRAGMENT_LIST=()
 EFFECTIVE_CONFIG_FRAGMENTS=()
 
-source "$BASE_PATH/modules/lib/common.sh"
-source "$BASE_PATH/modules/config.sh"
-source "$BASE_PATH/modules/container_build.sh"
-source "$BASE_PATH/modules/post_config_fixes.sh"
+# 通用骨架函数库（原外部 modules/，现位于 sh/lib/）
+source "$LIB_DIR/lib/common.sh"
+source "$LIB_DIR/lib/network.sh"
+source "$LIB_DIR/lib/feed_sync.sh"
+source "$LIB_DIR/lib/config.sh"
+source "$LIB_DIR/lib/feeds.sh"
+source "$LIB_DIR/lib/repo.sh"
+source "$LIB_DIR/lib/custom_feed.sh"
+source "$LIB_DIR/lib/verify.sh"
+source "$LIB_DIR/lib/docker.sh"
+source "$LIB_DIR/lib/source_sync.sh"
+source "$LIB_DIR/lib/feed_fixes.sh"
+source "$LIB_DIR/lib/target_fixes.sh"
+source "$LIB_DIR/lib/netfilter_fixes.sh"
+source "$LIB_DIR/lib/default_settings.sh"
+source "$LIB_DIR/lib/luci_fixes.sh"
+source "$LIB_DIR/lib/service_fixes.sh"
+source "$LIB_DIR/lib/passwall_fixes.sh"
+source "$LIB_DIR/lib/container_build.sh"
+source "$LIB_DIR/lib/post_config_fixes.sh"
+
+# 设备入口：feeds 更新前 / feeds 安装前 / feeds 安装后
+source "$LIB_DIR/ax6_imm_diy-part1.sh"
+source "$LIB_DIR/ax6_imm_diy-part2.sh"
+
 if [[ ! -f "$BASE_CONFIG_FILE" ]]; then
     echo "Base config not found: $BASE_CONFIG_FILE" >&2
     exit 1
@@ -236,9 +268,30 @@ if [[ -z "$BUILD_DIR" ]]; then
 fi
 BUILD_ROOT="$BUILD_DIR"
 [[ "$BUILD_ROOT" == /* ]] || BUILD_ROOT="$REPO_ROOT/$BUILD_ROOT"
+# 与原 update.sh 一致：后续模块统一使用绝对路径
+BUILD_DIR="$BUILD_ROOT"
 
-"$BASE_PATH/update.sh" "$REPO_URL" "$REPO_BRANCH" "$BUILD_ROOT" "$COMMIT_HASH"
-/home/runner/work/Actions-OpenWrt/Actions-OpenWrt/sh/ax6_imm_diy-part2.sh
+# 构建阶段顺序与原 update.sh 完全一致，设备自定义只在两个 diy 入口里挂载。
+clone_repo
+validate_build_repo
+cd "$BUILD_ROOT"
+clean_up
+reset_feeds_conf
+
+# 阶段 1：feeds 更新之前的设备准备
+ax6_diy_part1
+
+# 阶段 2：拉取上游 feeds 工作树
+update_feeds
+
+# 阶段 3：feeds 安装之前的设备修正（包清理、源码替换、补丁）
+ax6_diy_part2_pre_install
+
+# 阶段 4：安装 feeds
+install_feeds
+
+# 阶段 5：安装之后的收尾修正
+ax6_diy_part2_post_install
 
 apply_config
 print_config_fragment_summary
@@ -254,12 +307,12 @@ if [[ $Build_Mod == "debug" ]]; then
 fi
 
 if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
-    bash "$BASE_PATH/ci/prepare_rust_host.sh" prepare "$BUILD_ROOT"
+    bash "$LIB_DIR/ci/prepare_rust_host.sh" prepare "$BUILD_ROOT"
     if [[ -f "$BUILD_ROOT/.wrt-rust-prebuilt-state" ]]; then
         cleanup_rust_host_prebuilt() {
             local exit_status=$?
             trap - EXIT
-            if ! bash "$BASE_PATH/ci/prepare_rust_host.sh" cleanup "$BUILD_ROOT"; then
+            if ! bash "$LIB_DIR/ci/prepare_rust_host.sh" cleanup "$BUILD_ROOT"; then
                 echo "Failed to restore cached Rust host files." >&2
                 exit_status=1
             fi
@@ -277,16 +330,16 @@ fi
 make download -j$(($(nproc) * 2))
 make -j$(($(nproc) + 1)) || make -j1 V=s
 
-cd $BASE_PATH/../$BUILD_DIR/bin/packages
+cd "$BUILD_ROOT/bin/packages"
 tar -zcvf Packages.tar.gz ./*
-cp Packages.tar.gz $BASE_PATH/../$BUILD_DIR/bin/targets/
-cd "$BASE_PATH/../$BUILD_DIR"
+cp Packages.tar.gz "$BUILD_ROOT/bin/targets/"
+cd "$BUILD_ROOT"
 
-FIRMWARE_DIR="$BASE_PATH/../firmware"
+FIRMWARE_DIR="$ORCH_ROOT/firmware"
 \rm -rf "$FIRMWARE_DIR"
 mkdir -p "$FIRMWARE_DIR"
 find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*.tar.gz" \) -exec cp -f {} "$FIRMWARE_DIR/" \;
-\rm -f "$BASE_PATH/../firmware/Packages.manifest" 2>/dev/null
+\rm -f "$ORCH_ROOT/firmware/Packages.manifest" 2>/dev/null
 
 if [[ -d action_build ]]; then
     make clean

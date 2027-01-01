@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# feed 软件包源码与依赖修正。
+
+remove_unwanted_packages() {
+    # 移除由 custom_feed 接管、冲突或含递归 Kconfig 的未用上游包。
+    local luci_packages=(
+        "luci-app-passwall" "luci-app-ddns-go" "luci-app-rclone" "luci-app-ssr-plus"
+        "luci-app-vssr" "luci-app-daed" "luci-app-dae" "luci-app-alist" "luci-app-homeproxy"
+        "luci-app-haproxy-tcp" "luci-app-openclash" "luci-app-mihomo" "luci-app-appfilter"
+        "luci-app-msd_lite" "luci-app-unblockneteasemusic" "luci-app-adguardhome"
+        "luci-app-fwknopd"
+    )
+    local packages_net=(
+        "haproxy" "xray-core" "xray-plugin" "dns2socks" "alist" "hysteria" "fwknop"
+        "mosdns" "adguardhome" "ddns-go" "naiveproxy" "shadowsocks-rust"
+        "sing-box" "v2ray-core" "v2ray-geodata" "v2ray-plugin" "tuic-client"
+        "chinadns-ng" "ipt2socks" "tcping" "trojan-plus" "simple-obfs" "shadowsocksr-libev"
+        "dae" "daed" "mihomo" "geoview" "open-app-filter" "msd_lite"
+    )
+    local packages_sound=("squeezelite")
+    local packages_utils=(
+        "cups"
+    )
+    for pkg in "${luci_packages[@]}"; do
+        if [[ -d ./feeds/luci/applications/$pkg ]]; then
+            \rm -rf ./feeds/luci/applications/$pkg
+        fi
+        if [[ -d ./feeds/luci/themes/$pkg ]]; then
+            \rm -rf ./feeds/luci/themes/$pkg
+        fi
+    done
+
+    for pkg in "${packages_net[@]}"; do
+        if [[ -d ./feeds/packages/net/$pkg ]]; then
+            \rm -rf ./feeds/packages/net/$pkg
+        fi
+    done
+
+    for pkg in "${packages_sound[@]}"; do
+        if [[ -d ./feeds/packages/sound/$pkg ]]; then
+            \rm -rf ./feeds/packages/sound/$pkg
+        fi
+    done
+
+    for pkg in "${packages_utils[@]}"; do
+        if [[ -d ./feeds/packages/utils/$pkg ]]; then
+            \rm -rf ./feeds/packages/utils/$pkg
+        fi
+    done
+
+    if [[ -d ./package/istore ]]; then
+        \rm -rf ./package/istore
+    fi
+
+    if [ -d "$BUILD_DIR/target/linux/qualcommax/base-files/etc/uci-defaults" ]; then
+        find "$BUILD_DIR/target/linux/qualcommax/base-files/etc/uci-defaults/" -type f -name "99*.sh" -exec rm -f {} +
+    fi
+}
+
+remove_attendedsysupgrade() {
+    find "$BUILD_DIR/feeds/luci/collections" -name "Makefile" | while read -r makefile; do
+        if grep -q "luci-app-attendedsysupgrade" "$makefile"; then
+            sed -i "/luci-app-attendedsysupgrade/d" "$makefile"
+            echo "Removed luci-app-attendedsysupgrade from $makefile"
+        fi
+    done
+}
+
+update_mosdns_deconfig() {
+    local mosdns_conf="$(get_custom_feed_worktree_dir)/luci-app-mosdns/root/etc/config/mosdns"
+    if [ -d "${mosdns_conf%/*}" ] && [ -f "$mosdns_conf" ]; then
+        sed -i 's/8000/300/g' "$mosdns_conf"
+        sed -i 's/5335/5336/g' "$mosdns_conf"
+    fi
+}
+
+disable_netwiz_proxy_wakeup() {
+    local package_dir="$(get_custom_feed_worktree_dir)/luci-app-netwiz"
+    local rpcd="$package_dir/root/usr/libexec/rpcd"
+    local file
+    local patched=0
+
+    if [[ ! -f "$rpcd/netwiz" || ! -f "$rpcd/netwiz_dev" ]]; then
+        echo "警告：未找到 NetWiz RPC 脚本，跳过代理自动唤醒清理：$rpcd" >&2
+        return 0
+    fi
+
+    # 上游这两个脚本的代码块排版经常变动，整块打补丁极易失配；
+    # 这里只把代理应用列表清空，唤醒循环自然空转，效果等价且不受上游排版影响。
+    for file in "$rpcd/netwiz" "$rpcd/netwiz_dev"; do
+        if grep -q '^[[:space:]]*local proxy_apps=' "$file"; then
+            sed -i 's/^\([[:space:]]*\)local proxy_apps=.*/\1local proxy_apps=""/' "$file"
+            patched=$((patched + 1))
+        else
+            echo "警告：$file 中未找到 proxy_apps 定义，上游可能已重构，请复核代理唤醒逻辑。" >&2
+        fi
+    done
+
+    if [[ $patched -eq 0 ]]; then
+        echo "警告：NetWiz 代理自动唤醒未能清理，将使用上游默认行为。" >&2
+    fi
+}
+
+fix_netwiz_permissions() {
+    local package_dir="$(get_custom_feed_worktree_dir)/luci-app-netwiz"
+    local relative_path
+    local executable_files=(
+        root/usr/libexec/rpcd/netwiz root/usr/libexec/rpcd/netwiz_dev
+        root/usr/libexec/netwiz-autodetect.sh root/usr/libexec/netwiz-monitor-loop.sh
+        root/etc/init.d/netwiz-monitor root/etc/init.d/netwiz-recovery
+        root/etc/init.d/netwiz-watchdog root/etc/hotplug.d/dhcp/99-netwiz-guard
+    )
+
+    for relative_path in "${executable_files[@]}"; do
+        if [ ! -f "$package_dir/$relative_path" ]; then
+            echo "错误：luci-app-netwiz 执行文件不存在：$package_dir/$relative_path" >&2
+            return 1
+        fi
+        if ! chmod 755 "$package_dir/$relative_path"; then
+            echo "错误：无法设置 luci-app-netwiz 执行权限：$package_dir/$relative_path" >&2
+            return 1
+        fi
+    done
+}
+
+update_oaf_deconfig() {
+    local package_dir="$(get_custom_feed_worktree_dir)/open-app-filter"
+    local patch_file="$ASSET_DIR/patches/oaf-default-off.patch"
+    local patch_args=(--fuzz=0 -d "$package_dir" -p1)
+
+    if [[ ! -f "$package_dir/files/appfilter.init" || ! -f "$patch_file" ]]; then
+        echo "错误：缺少 OAF 启动脚本或默认关闭补丁：$package_dir/files/appfilter.init、$patch_file" >&2
+        return 1
+    fi
+
+    # 仅在两个修改都已生效时跳过；上游结构变化时不允许静默开启 OAF。
+    if patch "${patch_args[@]}" --reverse --force --dry-run <"$patch_file" >/dev/null 2>&1; then
+        return 0
+    fi
+    if ! patch "${patch_args[@]}" --forward --batch --dry-run <"$patch_file" ||
+        ! patch "${patch_args[@]}" --forward --batch <"$patch_file"; then
+        echo "错误：无法应用 OAF 默认关闭补丁，请检查上游 appfilter.init。" >&2
+        return 1
+    fi
+}
+
+fix_compile_coremark() {
+    local file="$BUILD_DIR/feeds/packages/utils/coremark/Makefile"
+    if [ -d "$(dirname "$file")" ] && [ -f "$file" ]; then
+        sed -i 's/mkdir \$/mkdir -p \$/g' "$file"
+    fi
+}
+
+fix_rust_compile_error() {
+    local rust_makefile="$BUILD_DIR/feeds/packages/lang/rust/Makefile"
+    [ -f "$rust_makefile" ] || return 0
+
+    sed -i 's/download-ci-llvm=true/download-ci-llvm=false/g' "$rust_makefile"
+
+    if [[ "$REPO_URL" == "https://github.com/padavanonly/immortalwrt-mt798x-6.6.git" &&
+          "$REPO_BRANCH" == "openwrt-24.10-6.6" ]]; then
+        local rust_min_version="1.94.1"
+        local rust_package_version
+        local lowest_version
+        rust_package_version=$(sed -n 's/^PKG_VERSION:=//p' "$rust_makefile")
+
+        if [[ "$rust_package_version" == "1.94.0" ]]; then
+            sed -i \
+                -e 's/^PKG_VERSION:=1\.94\.0$/PKG_VERSION:=1.94.1/' \
+                -e 's/^PKG_HASH:=.*/PKG_HASH:=174fce10ce012317ca995810296d8af199318838180b03d68a853e0f02d4b571/' \
+                "$rust_makefile"
+            rust_package_version=$(sed -n 's/^PKG_VERSION:=//p' "$rust_makefile")
+        fi
+
+        lowest_version=$(printf '%s\n' "$rust_min_version" "$rust_package_version" | sort -V | head -n 1)
+        if [[ "$lowest_version" != "$rust_min_version" ]]; then
+            echo "错误：padavanonly 源码需要 Rust $rust_min_version 或更新版本，当前 Rust 包版本为 $rust_package_version" >&2
+            return 1
+        fi
+    fi
+}
+
+fix_cups_libcups_avahi_depends() {
+    local makefile_path="$(get_custom_feed_worktree_dir)/cups/Makefile"
+
+    # Check if file exists
+    if [ ! -f "$makefile_path" ]; then
+        echo "cups: libcups Makefile not found, skip: $makefile_path"
+        return 0
+    fi
+
+    # Check if both deps already present within the libcups block only
+    if sed -n '/^[[:space:]]*define Package\/libcups[[:space:]]*$/,/^[[:space:]]*endef[[:space:]]*$/p' "$makefile_path" | grep -q "+libavahi-client" && \
+       sed -n '/^[[:space:]]*define Package\/libcups[[:space:]]*$/,/^[[:space:]]*endef[[:space:]]*$/p' "$makefile_path" | grep -q "+libavahi"; then
+        echo "cups: libcups avahi deps already present, skip"
+        return 0
+    fi
+
+    # Use scoped sed to modify DEPENDS only within Package/libcups block
+    sed -i '/^[[:space:]]*define Package\/libcups[[:space:]]*$/,/^[[:space:]]*endef[[:space:]]*$/ {
+        /DEPENDS:=/ s/$/ +libavahi-client +libavahi/
+    }' "$makefile_path"
+
+    echo "cups: added missing avahi deps to Package/libcups"
+    return 0
+}

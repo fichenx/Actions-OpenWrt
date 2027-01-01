@@ -30,7 +30,8 @@ on:
 
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  DIY_my_SH: sh/ax6_imm_diy-part2.sh
+  DIY_PART1_SH: sh/ax6_imm_diy-part1.sh
+  DIY_PART2_SH: sh/ax6_imm_diy-part2.sh
 
 jobs:
   build:
@@ -61,11 +62,11 @@ jobs:
           sudo -E timedatectl set-timezone "Asia/Shanghai"
           export BUILD_DATE=$(TZ=UTC-8 date +"%y.%m.%d_%H.%M.%S")
           echo "BUILD_DATE=$BUILD_DATE" >> $GITHUB_ENV
-          export BUILD_SRC=$(awk -F"=" '/REPO_URL/ {print $NF}' "./wrt_core/compilecfg/${{ inputs.model || 'RedMi-AX6_plus_imm'}}.ini")
+          export BUILD_SRC=$(awk -F"=" '/REPO_URL/ {print $NF}' "./config/compilecfg/${{ inputs.model || 'RedMi-AX6_plus_imm'}}.ini")
           echo "BUILD_SRC=$BUILD_SRC" >> $GITHUB_ENV
 
       - name: 克隆固件代码
-        run: ./wrt_core/ci/pre_clone_action.sh ${{ inputs.model || 'RedMi-AX6_plus_imm'}}
+        run: ./sh/ci/pre_clone_action.sh ${{ inputs.model || 'RedMi-AX6_plus_imm'}}
 
       - name: 设置缓存标识
         run: |
@@ -111,9 +112,8 @@ jobs:
 
       - name: 构建固件
         run: |
-          cp -rf config/compilecfg wrt_core/
-          cp -rf config/*.config wrt_core/deconfig/
-          chmod +x $DIY_my_SH
+          # 脚本 sh/、设备资源 res/ax6/、配置 config/ 全部自持，不再从上游同步
+          chmod +x $DIY_PART1_SH $DIY_PART2_SH
           ./sh/build.sh ${{ inputs.model || 'RedMi-AX6_plus_imm'}}
 
       #失败也保存缓存（staging已由build.sh保留，不再执行make clean）
