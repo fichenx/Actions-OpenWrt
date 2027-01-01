@@ -50,33 +50,42 @@ function merge_package(){
 
 # 用 res/ 下的本地 lucky 万吉二进制替换上游下载，并把 PKG_VERSION 对齐到本地包版本
 update_lucky() {
-    local lucky_dir="$BUILD_ROOT/feeds/packages/net/lucky"
+    # 固件里实际生效的 lucky 来自 custom_feed，而不是 feeds/packages/net/lucky，
+    # 因此版本对齐和 luckyuci 默认值都必须落在 custom_feed 的包目录上。
+    local lucky_dirs=(
+        "$BUILD_ROOT/feeds/custom_feed/lucky"
+        "$BUILD_ROOT/package/feeds/custom_feed/lucky"
+    )
+    local lucky_dir lucky_conf makefile_path version patched=0
 
-    # 默认关闭 lucky
-    local lucky_conf="$lucky_dir/files/luckyuci"
-    if [ -f "$lucky_conf" ]; then
+    for lucky_dir in "${lucky_dirs[@]}"; do
+        lucky_conf="$lucky_dir/files/luckyuci"
+        [ -f "$lucky_conf" ] || continue
+        # 默认关闭 lucky
         sed -i "s/option enabled '1'/option enabled '0'/g" "$lucky_conf"
         sed -i "s/option logger '1'/option logger '0'/g" "$lucky_conf"
-    fi
+    done
 
     # 从包文件名中提取版本号
-    local version
     version=$(find "$ORCH_ROOT/res" -name "lucky_*.tar.gz" -printf "%f\n" | head -n 1 | sed -n 's/^lucky_\(.*\)_Linux.*$/\1/p')
     if [ -z "$version" ]; then
         echo "Warning: 未找到 lucky 二进制包，跳过更新。" >&2
         return 0
     fi
 
-    local makefile_path="$lucky_dir/Makefile"
-    if [ ! -f "$makefile_path" ]; then
-        echo "Warning: lucky Makefile not found. Skipping." >&2
-        return 0
-    fi
-
     echo "正在更新 lucky Makefile..."
-    # 版本号对齐：上游 PKG_VERSION 长期滞后，与替换进来的二进制版本不符
-    if grep -q '^PKG_VERSION:=' "$makefile_path"; then
-        sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$version/" "$makefile_path"
+    # 版本号对齐：custom_feed 的 PKG_VERSION 与 res 下的二进制版本不符
+    for lucky_dir in "${lucky_dirs[@]}"; do
+        makefile_path="$lucky_dir/Makefile"
+        [ -f "$makefile_path" ] || continue
+        if grep -q '^PKG_VERSION:=' "$makefile_path"; then
+            sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$version/" "$makefile_path"
+            patched=1
+        fi
+    done
+    if ((patched == 0)); then
+        echo "Warning: 未找到 custom_feed lucky Makefile，版本未对齐。" >&2
+        return 0
     fi
 
     # 上游 Build/Prepare 从 $(DL_DIR)/$(PKG_SOURCE) 解包，预置同名文件后 make download 会跳过下载
